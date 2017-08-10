@@ -1,3 +1,5 @@
+Produce csv files for import into [Sched](https://sched.com/)
+
 ```ruby
 #!/usr/bin/env ruby
 # encoding: utf-8
