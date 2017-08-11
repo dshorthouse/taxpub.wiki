@@ -12,6 +12,8 @@ require "byebug"
 require "active_support/all"
 require "rest_client"
 require "namae"
+require "fileutils"
+require "open-uri"
 
 class TaxPubTdwg
 
@@ -40,10 +42,16 @@ class TaxPubTdwg
     @sessions_file = "/Users/dshorthouse/Desktop/sched-sessions-tdwg2017.csv"
     @speakers_file = "/Users/dshorthouse/Desktop/sched-speakers-tdwg2017.csv"
     @authors_file = "/Users/dshorthouse/Desktop/sched-authors-tdwg2017.csv"
+    @pdf_dir = "/Users/dshorthouse/Desktop/TDWG_PDFs/"
+
+    unless File.directory?(@pdf_dir)
+      FileUtils.mkdir_p(@pdf_dir)
+    end
 
     @speakers = Set.new
     @authors = Set.new
     @sessions = Set.new
+    @pdf_urls = []
 
     @url = "https://tdwgproceedings.pensoft.net"
     @tp = TaxPub.new
@@ -76,6 +84,9 @@ class TaxPubTdwg
   end
 
   def scrape(page)
+    pdf_links = page.css("a").select{|link| link['class'] == "browse_button" && link.text == "PDF"}
+    pdf_links.each{ |link| @pdf_urls << @url + link['href'] }
+
     page.xpath("//*/a[@title='XML']").each do |link|
       puts link.attr("href")
       @tp.url = @url + link.attr("href")
@@ -84,8 +95,8 @@ class TaxPubTdwg
       @authors.merge(@tp.authors)
 
       speakers = []
-      if (@tp.presenting_author =~ SPEAKER_BLACKLIST).nil?
-        cleaned_speakers = presenting_author_clean(@tp.presenting_author).join("; ")
+      if (@tp.conference[:presenter] =~ SPEAKER_BLACKLIST).nil?
+        cleaned_speakers = presenting_author_clean(@tp.conference[:presenter]).join("; ")
         parsed_speakers = Namae.parse(cleaned_speakers)
         parsed_speakers.each do |parsed_speaker|
           speaking = @tp.authors.select {|k|
@@ -108,10 +119,20 @@ class TaxPubTdwg
         title: @tp.title,
         description: @tp.doi,
         speakers: speakers.map{|f| f[:fullname]}.reverse.join(", "),
-        track: @tp.conference_part,
+        track: @tp.conference[:session],
         keywords: @tp.keywords.join(", ")
       })
     end 
+  end
+
+  def download_pdfs
+    puts "Downloading PDFs..."
+    @pdf_urls.each do |url|
+      id = url.match(/[0-9]{5,}/)[0]
+      open(File.join(@pdf_dir, id) + ".pdf", 'wb') do |file|
+        file << open(url).read
+      end
+    end
   end
 
   def export_authors
@@ -148,8 +169,7 @@ class TaxPubTdwg
         "Company",
         "Position",
         "Location",
-        "Bio/Description",
-        "Website URL"
+        "Bio/Description"
       ]
       @speakers.each do |speaker|
         csv << [
@@ -157,7 +177,6 @@ class TaxPubTdwg
           speaker[:email],
           "",
           speaker[:affiliations].join(", "),
-          "",
           "",
           "",
           speaker[:orcid]]
@@ -204,4 +223,5 @@ scraper.launch
 scraper.export_authors
 scraper.export_speakers
 scraper.export_sessions
+scraper.download_pdfs
 ```
